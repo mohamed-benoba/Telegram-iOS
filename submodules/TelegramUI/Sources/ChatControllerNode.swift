@@ -235,6 +235,11 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private var skippedShowSearchResultsAsListAnimationOnce: Bool = false
     var inlineSearchResults: ComponentView<Empty>?
     private var inlineSearchResultsReadyDisposable: Disposable?
+    
+    /// The messages being forwarded, kept loaded so "Bundle Together" can compose them when sending.
+    private var forwardBundleSourceIds: [MessageId]?
+    private var forwardBundleSourceMessages: [Message] = []
+    private let forwardBundleSourceDisposable = MetaDisposable()
     private var inlineSearchResultsReady: Bool = false
     private var inlineSearchResultsScrollingState: (domain: ChatSearchDomain, query: String, state: ChatInlineSearchResultsListComponent.ScrollingState)?
     
@@ -538,8 +543,14 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     }
                 }
                 |> map { $0._asPeer() }
+                let maxCaptionLength = Int(context.userLimits.maxCaptionLength)
                 let messages = combineLatest(context.account.postbox.messagesAtIds(messageIds), accountPeerSignal, forward.options)
                 |> map { messages, accountPeer, options -> ([Message], Int32, Bool) in
+                    if options.bundle && ChatForwardBundle.canBundle(messages) {
+                        let comment = options.bundleCommentText.isEmpty ? nil : ChatForwardBundle.Comment(text: options.bundleCommentText, entities: options.bundleCommentEntities)
+                        let bundled = ChatForwardBundle.previewMessages(messages, hideNames: options.hideNames, hideCaptions: options.hideCaptions, comment: comment, accountPeer: accountPeer, timestamp: Int32(context.account.network.context.globalTime()), maxCaptionLength: maxCaptionLength)
+                        return (bundled, Int32(bundled.count), false)
+                    }
                     var messages = messages
                     let forwardedMessageIds = Set(messages.map { $0.id })
                     messages.sort(by: { lhsMessage, rhsMessage in
@@ -1098,6 +1109,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
         self.inputMediaNodeDataDisposable?.dispose()
         self.inlineSearchResultsReadyDisposable?.dispose()
         self.loadMoreSearchResultsDisposable?.dispose()
+        self.forwardBundleSourceDisposable.dispose()
     }
     
     override func didLoad() {
@@ -3836,6 +3848,20 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     func updateChatPresentationInterfaceState(_ chatPresentationInterfaceState: ChatPresentationInterfaceState, transition: ContainedViewLayoutTransition, interactive: Bool, forceLayout: Bool, completion: @escaping (ContainedViewLayoutTransition) -> Void) {
         self.selectedMessages = chatPresentationInterfaceState.interfaceState.selectionState?.selectedIds
         
+        let forwardMessageIds = chatPresentationInterfaceState.interfaceState.forwardMessageIds
+        if forwardMessageIds != self.forwardBundleSourceIds {
+            self.forwardBundleSourceIds = forwardMessageIds
+            self.forwardBundleSourceMessages = []
+            if let forwardMessageIds, forwardMessageIds.count > 1 {
+                self.forwardBundleSourceDisposable.set((self.context.account.postbox.messagesAtIds(forwardMessageIds)
+                |> deliverOnMainQueue).startStrict(next: { [weak self] messages in
+                    self?.forwardBundleSourceMessages = messages
+                }))
+            } else {
+                self.forwardBundleSourceDisposable.set(nil)
+            }
+        }
+        
         var textStateUpdated = false
         if let textInputPanelNode = self.textInputPanelNode {
             let wasEmpty = self.chatPresentationInterfaceState.interfaceState.effectiveInputState.inputText.length != 0
@@ -5521,8 +5547,38 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                         replyThreadId = replyThreadMessage.threadId
                     }
                     
-                    for id in forwardMessageIds.sorted() {
-                        messages.append(.forward(source: id, threadId: replyThreadId, grouping: .auto, attributes: attributes, correlationId: nil))
+                    let forwardOptionsState = self.chatPresentationInterfaceState.interfaceState.forwardOptionsState
+                    let bundleSourceMessages = self.forwardBundleSourceMessages.filter { forwardMessageIds.contains($0.id) }
+                    if forwardOptionsState?.bundle == true, bundleSourceMessages.count == forwardMessageIds.count, ChatForwardBundle.canBundle(bundleSourceMessages) {
+                        let hideNames = forwardOptionsState?.hideNames == true
+                        let hideCaptions = forwardOptionsState?.hideCaptions == true
+                        let maxCaptionLength = Int(self.context.userLimits.maxCaptionLength)
+                        
+                        // Text typed in the input bar joins the bundle after the quotes instead of being sent
+                        // separately: a single plain text message (a link preview is fine) is folded in.
+                        var bundled: [EnqueueMessage]?
+                        if messages.count == 1, case let .message(text, typedAttributes, inlineStickers, mediaReference, _, replyTo, _, _, _, _) = messages[0], !text.isEmpty, mediaReference == nil || mediaReference?.media is TelegramMediaWebpage, !typedAttributes.contains(where: { $0 is RichTextMessageAttribute }) {
+                            let typedEntities = typedAttributes.compactMap({ $0 as? TextEntitiesMessageAttribute }).first?.entities ?? []
+                            let extraAttributes = typedAttributes.filter { $0 is EffectMessageAttribute }
+                            bundled = ChatForwardBundle.enqueueMessages(bundleSourceMessages, hideNames: hideNames, hideCaptions: hideCaptions, comment: ChatForwardBundle.Comment(text: text, entities: typedEntities), inlineStickers: inlineStickers, replyTo: replyTo, extraAttributes: extraAttributes, threadId: replyThreadId, maxCaptionLength: maxCaptionLength)
+                            if bundled != nil {
+                                messages.removeAll()
+                            }
+                        }
+                        if bundled == nil {
+                            bundled = ChatForwardBundle.enqueueMessages(bundleSourceMessages, hideNames: hideNames, hideCaptions: hideCaptions, comment: nil, threadId: replyThreadId, maxCaptionLength: maxCaptionLength)
+                        }
+                        if let bundled {
+                            messages.append(contentsOf: bundled)
+                        } else {
+                            for id in forwardMessageIds.sorted() {
+                                messages.append(.forward(source: id, threadId: replyThreadId, grouping: .auto, attributes: attributes, correlationId: nil))
+                            }
+                        }
+                    } else {
+                        for id in forwardMessageIds.sorted() {
+                            messages.append(.forward(source: id, threadId: replyThreadId, grouping: .auto, attributes: attributes, correlationId: nil))
+                        }
                     }
                 }
                 

@@ -774,7 +774,11 @@ public final class ChatInputMessageAccessoryPanel: Component {
                     
                     text.append(renderInstantPagePreviewIcons(additionalText, font: Font.regular(14.0), textColor: secondaryTextColor))
                 } else {
-                    title = environment.strings.Conversation_ForwardOptions_ForwardTitle(Int32(messages.count))
+                    if forward.forwardOptionsState?.bundle == true {
+                        title = environment.strings.Conversation_ForwardOptions_ForwardBundledTitle(Int32(messages.count))
+                    } else {
+                        title = environment.strings.Conversation_ForwardOptions_ForwardTitle(Int32(messages.count))
+                    }
                     text = NSMutableAttributedString(attributedString: NSAttributedString(string: environment.strings.Conversation_ForwardFrom(authors).string, font: Font.regular(14.0), textColor: secondaryTextColor))
                 }
                 

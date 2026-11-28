@@ -164,7 +164,9 @@ private func chatForwardOptions(selfController: ChatControllerImpl, sourceView: 
         if peerId.namespace == Namespaces.Peer.SecretChat {
             hideNames = true
         }
-        return ChatControllerSubject.ForwardOptions(hideNames: hideNames, hideCaptions: state.interfaceState.forwardOptionsState?.hideCaptions ?? false)
+        let bundle = state.interfaceState.forwardOptionsState?.bundle ?? false
+        let comment = bundle ? ChatForwardBundle.comment(inputText: state.interfaceState.composeInputState.inputText) : nil
+        return ChatControllerSubject.ForwardOptions(hideNames: hideNames, hideCaptions: state.interfaceState.forwardOptionsState?.hideCaptions ?? false, bundle: bundle, bundleCommentText: comment?.text ?? "", bundleCommentEntities: comment?.entities ?? [])
     }
     |> distinctUntilChanged
     
@@ -189,7 +191,7 @@ private func chatForwardOptions(selfController: ChatControllerImpl, sourceView: 
     let accountPeerId = selfController.context.account.peerId
     let items = combineLatest(forwardOptions, selfController.context.account.postbox.messagesAtIds(messageIds), messagesCount)
     |> deliverOnMainQueue
-    |> map { [weak selfController] forwardOptions, messages, messagesCount -> [ContextMenuItem] in
+    |> map { [weak selfController, weak chatController] forwardOptions, messages, messagesCount -> [ContextMenuItem] in
         guard let selfController else {
             return []
         }
@@ -303,6 +305,34 @@ private func chatForwardOptions(selfController: ChatControllerImpl, sourceView: 
             })))
         }
         
+        // A bundle is previewed as one combined message, so the preview's selection no longer tracks the
+        // forwarded messages while bundling: count the forwarded messages themselves then.
+        let bundleMessagesCount = forwardOptions.bundle ? messages.count : messagesCount
+        if bundleMessagesCount > 1 && !hasPaid && ChatForwardBundle.canBundle(messages) {
+            // The open menu keeps an item's icon when its items update, so the item replaces itself on tap
+            // to show the other choice right away.
+            let bundleItemId = AnyHashable("bundleTogether")
+            func makeBundleItem(_ bundle: Bool) -> ContextMenuActionItem {
+                return ContextMenuActionItem(id: bundleItemId, text: bundle ? presentationData.strings.Conversation_ForwardOptions_SendSeparately : presentationData.strings.Conversation_ForwardOptions_BundleTogether, icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: bundle ? "Chat/Context Menu/Ungroup" : "Chat/Context Menu/CellMergeV"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak selfController, weak chatController] action in
+                    if bundle, let chatController = chatController as? ChatControllerImpl {
+                        // The bundled preview shows one combined message, which narrows the preview's
+                        // selection; select every forwarded message again when going back to separate
+                        // messages, so none are dropped.
+                        chatController.updateChatPresentationInterfaceState(interactive: false, { $0.updatedInterfaceState({ $0.withUpdatedSelectedMessages(messageIds) }) })
+                    }
+                    selfController?.interfaceInteraction?.updateForwardOptionsState({ current in
+                        var updated = current
+                        updated.bundle = !bundle
+                        return updated
+                    })
+                    action.updateAction(bundleItemId, makeBundleItem(!bundle))
+                })
+            }
+            items.append(.action(makeBundleItem(forwardOptions.bundle)))
+        }
+        
         if !items.isEmpty {
             items.append(.separator)
         }
@@ -331,6 +361,11 @@ private func chatForwardOptions(selfController: ChatControllerImpl, sourceView: 
     
     let dismissedForCancel: () -> Void = { [weak selfController, weak chatController] in
         guard let selfController else {
+            return
+        }
+        // While bundling, the preview shows the combined message instead of each forwarded message, so its
+        // selection can't be used to drop messages from the forward.
+        if selfController.presentationInterfaceState.interfaceState.forwardOptionsState?.bundle == true {
             return
         }
         if let selectedMessageIds = (chatController as? ChatControllerImpl)?.selectedMessageIds {

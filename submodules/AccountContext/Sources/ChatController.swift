@@ -434,15 +434,18 @@ public struct ChatInterfaceForwardOptionsState: Codable, Equatable {
     public var hideNames: Bool
     public var hideCaptions: Bool
     public var unhideNamesOnCaptionChange: Bool
+    /// "Bundle Together": send the forwarded messages as one combined message.
+    public var bundle: Bool
     
     public static func ==(lhs: ChatInterfaceForwardOptionsState, rhs: ChatInterfaceForwardOptionsState) -> Bool {
-        return lhs.hideNames == rhs.hideNames && lhs.hideCaptions == rhs.hideCaptions && lhs.unhideNamesOnCaptionChange == rhs.unhideNamesOnCaptionChange
+        return lhs.hideNames == rhs.hideNames && lhs.hideCaptions == rhs.hideCaptions && lhs.unhideNamesOnCaptionChange == rhs.unhideNamesOnCaptionChange && lhs.bundle == rhs.bundle
     }
     
-    public init(hideNames: Bool, hideCaptions: Bool, unhideNamesOnCaptionChange: Bool) {
+    public init(hideNames: Bool, hideCaptions: Bool, unhideNamesOnCaptionChange: Bool, bundle: Bool = false) {
         self.hideNames = hideNames
         self.hideCaptions = hideCaptions
         self.unhideNamesOnCaptionChange = unhideNamesOnCaptionChange
+        self.bundle = bundle
     }
 
     public init(from decoder: Decoder) throws {
@@ -451,6 +454,7 @@ public struct ChatInterfaceForwardOptionsState: Codable, Equatable {
         self.hideNames = (try? container.decodeIfPresent(Bool.self, forKey: "hn")) ?? false
         self.hideCaptions = (try? container.decodeIfPresent(Bool.self, forKey: "hc")) ?? false
         self.unhideNamesOnCaptionChange = false
+        self.bundle = (try? container.decodeIfPresent(Bool.self, forKey: "bt")) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -458,6 +462,7 @@ public struct ChatInterfaceForwardOptionsState: Codable, Equatable {
 
         try container.encode(self.hideNames, forKey: "hn")
         try container.encode(self.hideCaptions, forKey: "hc")
+        try container.encode(self.bundle, forKey: "bt")
     }
 }
 
@@ -820,10 +825,17 @@ public enum ChatControllerSubject: Equatable {
     public struct ForwardOptions: Equatable {
         public var hideNames: Bool
         public var hideCaptions: Bool
+        public var bundle: Bool
+        /// With `bundle`: the input bar's text, shown after the quotes.
+        public var bundleCommentText: String
+        public var bundleCommentEntities: [MessageTextEntity]
         
-        public init(hideNames: Bool, hideCaptions: Bool) {
+        public init(hideNames: Bool, hideCaptions: Bool, bundle: Bool = false, bundleCommentText: String = "", bundleCommentEntities: [MessageTextEntity] = []) {
             self.hideNames = hideNames
             self.hideCaptions = hideCaptions
+            self.bundle = bundle
+            self.bundleCommentText = bundleCommentText
+            self.bundleCommentEntities = bundleCommentEntities
         }
     }
     

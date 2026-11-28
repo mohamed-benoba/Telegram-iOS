@@ -6860,6 +6860,16 @@ Sorry for the inconvenience.";
 "Conversation.ForwardOptions.ShowCaption" = "Show Captions";
 "Conversation.ForwardOptions.HideCaption" = "Hide Captions";
 
+"Conversation.ForwardOptions.BundleTogether" = "Bundle Together";
+"Conversation.ForwardOptions.SendSeparately" = "Send Separately";
+"Conversation.ForwardOptions.BundledSubtitle" = "Will be sent as one message";
+"Conversation.ForwardOptions.ForwardBundledTitle_1" = "Forward %@ Messages Bundled";
+"Conversation.ForwardOptions.ForwardBundledTitle_2" = "Forward %@ Messages Bundled";
+"Conversation.ForwardOptions.ForwardBundledTitle_3_10" = "Forward %@ Messages Bundled";
+"Conversation.ForwardOptions.ForwardBundledTitle_any" = "Forward %@ Messages Bundled";
+"Conversation.ForwardOptions.ForwardBundledTitle_many" = "Forward %@ Messages Bundled";
+"Conversation.ForwardOptions.ForwardBundledTitle_0" = "Forward %@ Messages Bundled";
+
 "Conversation.ForwardOptions.ChangeRecipient" = "Change Recipient";
 "Conversation.ForwardOptions.SendMessage" = "Send Message";
 "Conversation.ForwardOptions.SendMessages" = "Send Messages";

@@ -392,6 +392,9 @@ extension ChatControllerImpl {
                     case let .forward(forward):
                         subtitleTextSignal = combineLatest(peers, forward.options, displayedCountSignal)
                         |> map { peersView, options, count in
+                            if options.bundle {
+                                return strings.Conversation_ForwardOptions_BundledSubtitle
+                            }
                             let peers = peersView.peers.values
                             if !peers.isEmpty {
                                 if peers.count == 1, let peer = peers.first {
@@ -491,11 +494,21 @@ extension ChatControllerImpl {
                 
                 enum MessageOptionsTitleInfo {
                     case reply(hasQuote: Bool)
+                    case forward(bundled: Bool)
                 }
                 let messageOptionsTitleInfo: Signal<MessageOptionsTitleInfo?, NoError>
                 if case let .messageOptions(_, _, info) = initialSubject {
                     switch info {
-                    case .forward, .link:
+                    case let .forward(forward):
+                        messageOptionsTitleInfo = forward.options
+                        |> map { options -> Bool in
+                            return options.bundle
+                        }
+                        |> distinctUntilChanged
+                        |> map { bundled -> MessageOptionsTitleInfo in
+                            return .forward(bundled: bundled)
+                        }
+                    case .link:
                         messageOptionsTitleInfo = .single(nil)
                     case let .reply(reply):
                         messageOptionsTitleInfo = reply.selectionState.get()
@@ -565,6 +578,8 @@ extension ChatControllerImpl {
                             strongSelf.state.chatTitleContent = titleContent
                         } else if case .link = info {
                             strongSelf.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(strings.Chat_TitleLinkOptions))], subtitle: subtitleText, isEnabled: false)
+                        } else if case .forward(bundled: true) = messageOptionsTitleInfo, case let .messageOptions(_, messageIds, _) = configuration.subject {
+                            strongSelf.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(strings.Conversation_ForwardOptions_ForwardBundledTitle(Int32(messageIds.count))))], subtitle: subtitleText, isEnabled: false)
                         } else if displayedCount == 1 {
                             strongSelf.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(strings.Conversation_ForwardOptions_ForwardTitleSingle))], subtitle: subtitleText, isEnabled: false)
                         } else {
